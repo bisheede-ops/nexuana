@@ -6,11 +6,21 @@ export interface MusicFolder {
   name: string;
 }
 
+export interface MusicTrack {
+  uri: string;
+  name: string;
+  folderName: string;
+  mimeType: string | null;
+  size: number;
+}
+
 interface NativeMusicFolderModule {
   pickFolder(): Promise<MusicFolder | null>;
   getFolders(): Promise<MusicFolder[]>;
   removeFolder(uri: string): Promise<boolean>;
   checkFolderAccess(uri: string): Promise<boolean>;
+
+  scanMusicFiles(): Promise<MusicTrack[]>;
 }
 
 const MusicFolder =
@@ -34,4 +44,7 @@ export const MusicFolderManager = {
 
   checkFolderAccess: (uri: string): Promise<boolean> =>
     MusicFolder.checkFolderAccess(uri),
+
+  scanMusicFiles: (): Promise<MusicTrack[]> =>
+    MusicFolder.scanMusicFiles(),
 };

@@ -11,16 +11,8 @@ export default function Playlists() {
         onPress={() => router.push('/music-folders')}
       />
       <Button
-        title="Manage Music Folders"
-        onPress={() => router.push('/settings')}
-      />
-      <Button
-        title="Manage Music Folders"
-        onPress={() => router.push('/now-playing')}
-      />
-      <Button
-        title="Manage Music Folders"
-        onPress={() => router.push('/queue')}
+        title="Test Music Scanner"
+        onPress={() => router.push('/music-scanner')}
       />
     </View>
   );
