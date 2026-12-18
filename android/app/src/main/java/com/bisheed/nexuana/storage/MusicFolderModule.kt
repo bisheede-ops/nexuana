@@ -13,6 +13,8 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import android.media.MediaMetadataRetriever
+import android.util.Base64
 
 class MusicFolderModule(
     private val context: ReactApplicationContext
@@ -321,18 +323,139 @@ class MusicFolderModule(
                     0L
                 }
 
-                val track = Arguments.createMap().apply {
-                    putString("uri", fileUri.toString())
-                    putString("name", name)
-                    putString("folderName", folderName)
-                    putString("mimeType", mimeType)
-                    putDouble("size", size.toDouble())
-                }
-
-                results.pushMap(track)
+                results.pushMap(
+                    extractTrackMetadata(
+                        fileUri = fileUri,
+                        name = name,
+                        folderName = folderName,
+                        mimeType = mimeType,
+                        size = size
+                    )
+                )
             }
         }
     }
+
+
+private fun extractTrackMetadata(
+    fileUri: Uri,
+    name: String,
+    folderName: String,
+    mimeType: String?,
+    size: Long
+): com.facebook.react.bridge.WritableMap {
+
+    val retriever = MediaMetadataRetriever()
+
+    val track = Arguments.createMap()
+
+    // Default values if metadata is unavailable.
+    val fallbackTitle = name.substringBeforeLast('.')
+
+    var title = fallbackTitle
+    var artist = "Unknown artist"
+    var album = "Unknown album"
+    var albumArtist = "Unknown artist"
+    var duration = 0L
+    var trackNumber = 0
+    var totalTracks = 0
+    var genre: String? = null
+    var year: String? = null
+    var artworkBase64: String? = null
+
+    try {
+        retriever.setDataSource(context, fileUri)
+
+        title = retriever.extractMetadata(
+            MediaMetadataRetriever.METADATA_KEY_TITLE
+        )?.takeIf { it.isNotBlank() } ?: fallbackTitle
+
+        artist = retriever.extractMetadata(
+            MediaMetadataRetriever.METADATA_KEY_ARTIST
+        )?.takeIf { it.isNotBlank() } ?: "Unknown artist"
+
+        album = retriever.extractMetadata(
+            MediaMetadataRetriever.METADATA_KEY_ALBUM
+        )?.takeIf { it.isNotBlank() } ?: "Unknown album"
+
+        albumArtist = retriever.extractMetadata(
+            MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST
+        )?.takeIf { it.isNotBlank() } ?: artist
+
+        duration = retriever.extractMetadata(
+            MediaMetadataRetriever.METADATA_KEY_DURATION
+        )?.toLongOrNull() ?: 0L
+
+        val trackInfo = retriever.extractMetadata(
+            MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER
+        )
+
+        if (trackInfo != null) {
+            val parts = trackInfo.split("/")
+
+            trackNumber = parts.getOrNull(0)?.toIntOrNull() ?: 0
+            totalTracks = parts.getOrNull(1)?.toIntOrNull() ?: 0
+        }
+
+        genre = retriever.extractMetadata(
+            MediaMetadataRetriever.METADATA_KEY_GENRE
+        )
+
+        year = retriever.extractMetadata(
+            MediaMetadataRetriever.METADATA_KEY_YEAR
+        )
+
+        // Retrieve embedded album artwork.
+        val artwork = retriever.embeddedPicture
+
+        if (artwork != null) {
+            artworkBase64 = Base64.encodeToString(
+                artwork,
+                Base64.NO_WRAP
+            )
+        }
+
+    } catch (e: Exception) {
+        // Keep the fallback metadata if extraction fails.
+        android.util.Log.e(
+            "MusicFolder",
+            "Metadata extraction failed for $name",
+            e
+        )
+    } finally {
+        try {
+            retriever.release()
+        } catch (_: Exception) {
+            // Ignore release errors.
+        }
+    }
+
+    track.apply {
+        putString("uri", fileUri.toString())
+        putString("name", name)
+        putString("folderName", folderName)
+        putString("mimeType", mimeType)
+        putDouble("size", size.toDouble())
+
+        putString("title", title)
+        putString("artist", artist)
+        putString("album", album)
+        putString("albumArtist", albumArtist)
+
+        putDouble("duration", duration.toDouble())
+        putInt("trackNumber", trackNumber)
+        putInt("totalTracks", totalTracks)
+
+        if (genre != null) putString("genre", genre)
+        if (year != null) putString("year", year)
+        if (artworkBase64 != null) {
+            putString("artworkBase64", artworkBase64)
+        }
+    }
+
+    return track
+}
+
 
     override fun onNewIntent(intent: Intent) {
         // Not required.

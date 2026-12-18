@@ -58,15 +58,34 @@ export default function MusicScannerTest() {
         data={tracks}
         keyExtractor={(item) => item.uri}
         renderItem={({ item }) => (
-          <View style={styles.track}>
-            <Text style={styles.trackName}>{item.name}</Text>
-            <Text style={styles.details}>
-              Folder: {item.folderName}
-            </Text>
-            <Text style={styles.details}>
-              Size: {(item.size / (1024 * 1024)).toFixed(2)} MB
-            </Text>
-          </View>
+            <View style={styles.track}>
+                <Text style={styles.trackName}>{item.title}</Text>
+
+                <Text style={styles.details}>
+                Artist: {item.artist}
+                </Text>
+
+                <Text style={styles.details}>
+                Album: {item.album}
+                </Text>
+
+                <Text style={styles.details}>
+                Duration: {Math.floor(item.duration / 60000)}:
+                {String(Math.floor((item.duration % 60000) / 1000)).padStart(2, '0')}
+                </Text>
+
+                <Text style={styles.details}>
+                Track: {item.trackNumber || 'Unknown'}
+                </Text>
+
+                <Text style={styles.details}>
+                Genre: {item.genre || 'Unknown'}
+                </Text>
+
+                <Text style={styles.details}>
+                Year: {item.year || 'Unknown'}
+                </Text>
+            </View>
         )}
         ListEmptyComponent={
           !loading ? (

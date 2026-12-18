@@ -12,8 +12,20 @@ export interface MusicTrack {
   folderName: string;
   mimeType: string | null;
   size: number;
-}
 
+  title: string;
+  artist: string;
+  album: string;
+  albumArtist: string;
+
+  duration: number;
+  trackNumber: number;
+  totalTracks: number;
+
+  genre?: string;
+  year?: string;
+  artworkBase64?: string;
+}
 interface NativeMusicFolderModule {
   pickFolder(): Promise<MusicFolder | null>;
   getFolders(): Promise<MusicFolder[]>;
