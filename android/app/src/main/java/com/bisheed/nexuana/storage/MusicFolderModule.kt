@@ -229,22 +229,35 @@ class MusicFolderModule(
 
     // MARK: Remove folder
 
+   
     @ReactMethod
     fun removeFolder(uriString: String, promise: Promise) {
-        try {
-            val uri = Uri.parse(uriString)
+        moduleScope.launch {
+            try {
+                val uri = Uri.parse(uriString)
 
-            context.contentResolver.releasePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION
-            )
+                // Release Android folder access.
+                try {
+                    context.contentResolver.releasePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                } catch (e: Exception) {
+                    // Continue removing the database record
+                    // even if the permission was already released.
+                }
 
-            promise.resolve(true)
+                // Delete the folder record from Room.
+                repository.removeFolder(uriString)
 
-        } catch (e: Exception) {
-            promise.reject("REMOVE_ERROR", e.message, e)
+                promise.resolve(true)
+
+            } catch (e: Exception) {
+                promise.reject("REMOVE_ERROR", e.message, e)
+            }
         }
     }
+
 
     // MARK: Check folder permission
 
@@ -341,6 +354,16 @@ class MusicFolderModule(
 
                 // Save scanned songs into Room.
                 repository.saveSongs(songs)
+
+                // Update last-scanned timestamp for every successfully scanned folder.
+                val scanTime = System.currentTimeMillis()
+
+                for (permission in folders) {
+                    repository.updateFolderLastScanned(
+                        uri = permission.uri.toString(),
+                        timestamp = scanTime
+                    )
+                }
 
                 // Return the original scanner result to React Native.
                 promise.resolve(allTracks)

@@ -42,6 +42,14 @@ class MusicRepository(
         return folderDao.getAllFolders()
     }
 
+    // Update the last-scanned timestamp of a folder.
+    suspend fun updateFolderLastScanned(
+        uri: String,
+        timestamp: Long
+    ) {
+        folderDao.updateLastScanned(uri, timestamp)
+    }
+
     // Remove a selected folder.
     suspend fun removeFolder(uri: String) {
         folderDao.deleteFolder(uri)

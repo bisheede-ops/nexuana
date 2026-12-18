@@ -11,16 +11,18 @@ import {
 
 import {
   MusicFolderManager,
-  MusicFolder,
+  SavedMusicFolder,
 } from './MusicFolderManager';
 
 export default function MusicFolderTest() {
-  const [folders, setFolders] = useState<MusicFolder[]>([]);
+  const [folders, setFolders] = useState<SavedMusicFolder[]>([]);
   const [loading, setLoading] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const [songCount, setSongCount] = useState(0);
 
   async function loadFolders() {
     try {
-      const result = await MusicFolderManager.getFolders();
+      const result = await MusicFolderManager.getSavedFolders();
       setFolders(result);
     } catch (error) {
       Alert.alert('Error', String(error));
@@ -44,6 +46,28 @@ export default function MusicFolderTest() {
     }
   }
 
+  async function scanMusic() {
+    try {
+      setScanning(true);
+
+      const tracks = await MusicFolderManager.scanMusicFiles();
+
+      const count = await MusicFolderManager.getSavedSongCount();
+      setSongCount(count);
+
+      Alert.alert(
+        'Scan complete',
+        `Found ${tracks.length} music files.\n${count} songs saved in your library.`
+      );
+
+      await loadFolders();
+    } catch (error) {
+      Alert.alert('Scan error', String(error));
+    } finally {
+      setScanning(false);
+    }
+  }
+
   async function deleteFolder(uri: string) {
     try {
       await MusicFolderManager.removeFolder(uri);
@@ -51,6 +75,14 @@ export default function MusicFolderTest() {
     } catch (error) {
       Alert.alert('Error', String(error));
     }
+  }
+
+  function formatLastScanned(timestamp: number): string {
+    if (!timestamp || timestamp === 0) {
+      return 'Never scanned';
+    }
+
+    return new Date(timestamp).toLocaleString();
   }
 
   useEffect(() => {
@@ -66,6 +98,15 @@ export default function MusicFolderTest() {
         onPress={addFolder}
         disabled={loading}
       />
+      <Button
+        title={scanning ? 'Scanning...' : 'Scan music'}
+        onPress={scanMusic}
+        disabled={scanning || loading}
+      />
+
+      <Text style={{ marginVertical: 12 }}>
+        Songs in library: {songCount}
+      </Text>
 
       <FlatList
         data={folders}
@@ -77,6 +118,7 @@ export default function MusicFolderTest() {
           <View style={styles.folder}>
             <View style={styles.info}>
               <Text style={styles.name}>{item.name}</Text>
+              <Text style={styles.uri}>Last scanned: {formatLastScanned(item.lastScanned)}</Text>
               <Text style={styles.uri} numberOfLines={2}>
                 {item.uri}
               </Text>
