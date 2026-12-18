@@ -15,6 +15,15 @@ import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import android.media.MediaMetadataRetriever
 import android.util.Base64
+import com.bisheed.nexuana.database.MusicDatabase
+import com.bisheed.nexuana.database.MusicRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import com.bisheed.nexuana.database.SongEntity
+import com.facebook.react.bridge.ReadableMap
+import com.bisheed.nexuana.database.MusicFolderEntity
 
 class MusicFolderModule(
     private val context: ReactApplicationContext
@@ -27,6 +36,15 @@ class MusicFolderModule(
     }
 
     private var folderPromise: Promise? = null
+    private val moduleScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO
+    )   
+
+    private val repository by lazy {
+        MusicRepository(
+            MusicDatabase.getDatabase(context)
+        )
+    }
 
     init {
         context.addActivityEventListener(this)
@@ -72,6 +90,7 @@ class MusicFolderModule(
         }
     }
 
+        
     override fun onActivityResult(
         activity: Activity,
         requestCode: Int,
@@ -88,37 +107,89 @@ class MusicFolderModule(
             return
         }
 
-        try {
-            val uri: Uri = data.data!!
+        val uri: Uri = data.data!!
 
-            val flags = data.flags and
-                (Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                 Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        moduleScope.launch {
+            try {
+                val flags = data.flags and
+                    (Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
 
-            context.contentResolver.takePersistableUriPermission(
-                uri,
-                flags
-            )
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    flags
+                )
 
-            val name = try {
-                DocumentsContract.getTreeDocumentId(uri)
-                    .substringAfterLast('/')
-                    .substringAfter(':')
-            } catch (_: Exception) {
-                "Music folder"
+                val name = try {
+                    DocumentsContract.getTreeDocumentId(uri)
+                        .substringAfterLast('/')
+                        .substringAfter(':')
+                } catch (_: Exception) {
+                    "Music folder"
+                }
+
+                val existingFolder = repository.getFolderByUri(uri.toString())
+                val currentTime = System.currentTimeMillis()
+
+                val folder = MusicFolderEntity(
+                    uri = uri.toString(),
+                    folderName = name,
+                    dateAdded = existingFolder?.dateAdded ?: currentTime,
+                    lastScanned = existingFolder?.lastScanned ?: 0L
+                )
+
+                repository.saveFolder(folder)
+
+                val result = Arguments.createMap().apply {
+                    putString("uri", uri.toString())
+                    putString("name", name)
+                }
+
+                promise.resolve(result)
+
+            } catch (e: Exception) {
+                promise.reject("FOLDER_SAVE_ERROR", e.message, e)
             }
-
-            val result = Arguments.createMap().apply {
-                putString("uri", uri.toString())
-                putString("name", name)
-            }
-
-            promise.resolve(result)
-
-        } catch (e: Exception) {
-            promise.reject("PERMISSION_ERROR", e.message, e)
         }
     }
+
+
+    //retrieve saved songs
+    @ReactMethod
+    fun getSavedSongs(promise: Promise) {
+        moduleScope.launch {
+            try {
+                val songs = repository.getAllSongs()
+                val result = Arguments.createArray()
+
+                songs.forEach { song ->
+                    val map = Arguments.createMap().apply {
+                        putString("uri", song.uri)
+                        putString("title", song.title)
+                        putString("artist", song.artist)
+                        putString("album", song.album)
+                        putString("albumArtist", song.albumArtist)
+                        putDouble("duration", song.duration.toDouble())
+                        putInt("trackNumber", song.trackNumber)
+                        putInt("totalTracks", song.totalTracks)
+                        putString("genre", song.genre)
+                        putString("year", song.year)
+                        putString("mimeType", song.mimeType)
+                        putDouble("size", song.size.toDouble())
+                        putString("folderName", song.folderName)
+                    }
+
+                    result.pushMap(map)
+                }
+
+                promise.resolve(result)
+
+            } catch (e: Exception) {
+                promise.reject("DATABASE_ERROR", e.message, e)
+            }
+        }
+    }
+
 
     // MARK: Retrieve selected folders
 
@@ -198,45 +269,99 @@ class MusicFolderModule(
 
     @ReactMethod
     fun scanMusicFiles(promise: Promise) {
-        try {
-            val allTracks = Arguments.createArray()
+        moduleScope.launch {
+            try {
+                val allTracks = Arguments.createArray()
 
-            val folders = context.contentResolver.persistedUriPermissions
-                .filter { it.isReadPermission }
+                val folders = context.contentResolver.persistedUriPermissions
+                    .filter { it.isReadPermission }
 
-            val scannedDocuments = mutableSetOf<String>()
+                val scannedDocuments = mutableSetOf<String>()
 
-            folders.forEach { permission ->
+                folders.forEach { permission ->
+                    val treeUri = permission.uri
 
-                val treeUri = permission.uri
+                    val folderName = try {
+                        DocumentsContract.getTreeDocumentId(treeUri)
+                            .substringAfterLast('/')
+                            .substringAfter(':')
+                    } catch (_: Exception) {
+                        "Music folder"
+                    }
 
-                val folderName = try {
-                    DocumentsContract.getTreeDocumentId(treeUri)
-                        .substringAfterLast('/')
-                        .substringAfter(':')
-                } catch (_: Exception) {
-                    "Music folder"
+                    val rootDocumentId =
+                        DocumentsContract.getTreeDocumentId(treeUri)
+
+                    scanDirectory(
+                        treeUri = treeUri,
+                        documentId = rootDocumentId,
+                        folderName = folderName,
+                        results = allTracks,
+                        scannedDocuments = scannedDocuments
+                    )
                 }
 
-                val rootDocumentId =
-                    DocumentsContract.getTreeDocumentId(treeUri)
+                // Convert scanned tracks into database entities.
+                val songs = mutableListOf<SongEntity>()
 
-                scanDirectory(
-                    treeUri = treeUri,
-                    documentId = rootDocumentId,
-                    folderName = folderName,
-                    results = allTracks,
-                    scannedDocuments = scannedDocuments
-                )
+                for (index in 0 until allTracks.size()) {
+                    val track: ReadableMap =
+                        allTracks.getMap(index) ?: continue
+
+                    songs.add(
+                        SongEntity(
+                            uri = track.getString("uri") ?: continue,
+                            title = track.getString("title") ?: "Unknown",
+                            artist = track.getString("artist") ?: "Unknown artist",
+                            album = track.getString("album") ?: "Unknown album",
+                            albumArtist = track.getString("albumArtist")
+                                ?: "Unknown artist",
+                            duration = track.getDouble("duration").toLong(),
+                            trackNumber = track.getInt("trackNumber"),
+                            totalTracks = track.getInt("totalTracks"),
+                            genre = if (
+                                track.hasKey("genre") &&
+                                !track.isNull("genre")
+                            ) track.getString("genre") else null,
+                            year = if (
+                                track.hasKey("year") &&
+                                !track.isNull("year")
+                            ) track.getString("year") else null,
+                            mimeType = if (
+                                track.hasKey("mimeType") &&
+                                !track.isNull("mimeType")
+                            ) track.getString("mimeType") else null,
+                            size = track.getDouble("size").toLong(),
+                            folderName = track.getString("folderName")
+                                ?: "Music folder",
+                            dateAdded = System.currentTimeMillis()
+                        )
+                    )
+                }
+
+                // Save scanned songs into Room.
+                repository.saveSongs(songs)
+
+                // Return the original scanner result to React Native.
+                promise.resolve(allTracks)
+
+            } catch (e: Exception) {
+                promise.reject("SCAN_ERROR", e.message, e)
             }
-
-            promise.resolve(allTracks)
-
-        } catch (e: Exception) {
-            promise.reject("SCAN_ERROR", e.message, e)
         }
     }
 
+    @ReactMethod
+    fun getSavedSongCount(promise: Promise) {
+        moduleScope.launch {
+            try {
+                val count = repository.getSongCount()
+                promise.resolve(count)
+            } catch (e: Exception) {
+                promise.reject("DATABASE_ERROR", e.message, e)
+            }
+        }
+    }
     private fun scanDirectory(
         treeUri: Uri,
         documentId: String,
@@ -335,6 +460,33 @@ class MusicFolderModule(
             }
         }
     }
+
+    @ReactMethod
+    fun getSavedFolders(promise: Promise) {
+        moduleScope.launch {
+            try {
+                val folders = repository.getAllFolders()
+                val result = Arguments.createArray()
+
+                folders.forEach { folder ->
+                    val map = Arguments.createMap().apply {
+                        putString("uri", folder.uri)
+                        putString("name", folder.folderName)
+                        putDouble("dateAdded", folder.dateAdded.toDouble())
+                        putDouble("lastScanned", folder.lastScanned.toDouble())
+                    }
+
+                    result.pushMap(map)
+                }
+
+                promise.resolve(result)
+
+            } catch (e: Exception) {
+                promise.reject("DATABASE_ERROR", e.message, e)
+            }
+        }
+    }
+    
 
 
 private fun extractTrackMetadata(

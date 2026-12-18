@@ -33,6 +33,10 @@ class MusicRepository(
         folderDao.insertFolder(folder)
     }
 
+    suspend fun getFolderByUri(uri: String): MusicFolderEntity? {
+        return folderDao.getFolderByUri(uri)
+    }
+
     // Get selected folders.
     suspend fun getAllFolders(): List<MusicFolderEntity> {
         return folderDao.getAllFolders()

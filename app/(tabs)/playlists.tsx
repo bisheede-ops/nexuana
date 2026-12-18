@@ -14,6 +14,10 @@ export default function Playlists() {
         title="Test Music Scanner"
         onPress={() => router.push('/music-scanner')}
       />
+      <Button
+        title="Test database"
+        onPress={() => router.push('/database-test')}
+      />
     </View>
   );
 }

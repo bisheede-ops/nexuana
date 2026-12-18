@@ -26,13 +26,16 @@ export interface MusicTrack {
   year?: string;
   artworkBase64?: string;
 }
+
 interface NativeMusicFolderModule {
   pickFolder(): Promise<MusicFolder | null>;
   getFolders(): Promise<MusicFolder[]>;
   removeFolder(uri: string): Promise<boolean>;
   checkFolderAccess(uri: string): Promise<boolean>;
-
   scanMusicFiles(): Promise<MusicTrack[]>;
+  getSavedSongCount(): Promise<number>;
+  getSavedSongs(): Promise<MusicTrack[]>;
+  getSavedFolders(): Promise<SavedMusicFolder[]>;
 }
 
 const MusicFolder =
@@ -42,6 +45,13 @@ if (!MusicFolder) {
   throw new Error(
     'MusicFolder native module not found. Rebuild the Android application.'
   );
+}
+
+export interface SavedMusicFolder {
+  uri: string;
+  name: string;
+  dateAdded: number;
+  lastScanned: number;
 }
 
 export const MusicFolderManager = {
@@ -59,4 +69,13 @@ export const MusicFolderManager = {
 
   scanMusicFiles: (): Promise<MusicTrack[]> =>
     MusicFolder.scanMusicFiles(),
+
+  getSavedSongCount: (): Promise<number> =>
+    MusicFolder.getSavedSongCount(),
+
+  getSavedSongs: (): Promise<MusicTrack[]> =>
+  MusicFolder.getSavedSongs(),
+  
+  getSavedFolders: (): Promise<SavedMusicFolder[]> =>
+  MusicFolder.getSavedFolders(),
 };
