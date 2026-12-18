@@ -6,7 +6,6 @@ export default function Playlists() {
   return (
     <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
       <Text variant="titleLarge">Playlists</Text>
-      />
     </View>
   );
 }
